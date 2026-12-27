@@ -51,6 +51,11 @@ def main():
             cmd += ["--collect-all", pkg]
         except Exception:
             pass
+    if sys.platform.startswith("linux"):
+        # pynput connects to the X server when it's imported, so on a machine without one (the release
+        # runner) --collect-submodules can't import it and leaves its X11 backend out. Name it instead.
+        for mod in ("pynput.keyboard._xorg", "pynput.mouse._xorg", "pynput._util.xorg"):
+            cmd += ["--hidden-import", mod]
     if sys.platform == "darwin":
         cmd += ["--osx-bundle-identifier", "io.github.reallyfloppypenguin.ultradive"]
     cmd.append(str(ROOT / "packaging" / "entry.py"))

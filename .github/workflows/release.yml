@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
       - name: Linux libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-render-util0 libxcb-image0 libxcb-xinerama0 libportaudio2
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth python3-tk libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-render-util0 libxcb-image0 libxcb-xinerama0 libportaudio2
       - name: Install
         run: python -m pip install ".[all]" pyinstaller
       - name: Build
@@ -48,6 +48,9 @@ jobs:
           esac
           timeout 120 "$B" -m ultradive.cli --help | tee help.txt
           grep -q "usage: ultradive" help.txt
+          # --help returns before the mouse and keyboard code loads, so import that too (on Linux it needs a display)
+          if [ "$RUNNER_OS" = Linux ]; then timeout 120 xvfb-run -a "$B" -m ultradive.actions
+          else timeout 120 "$B" -m ultradive.actions; fi
           timeout 120 "$B" -m ultradive.tts --check | tee tts.txt
           grep -q "piper: ok" tts.txt
           grep -q "kokoro: ok" tts.txt
