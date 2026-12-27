@@ -11,8 +11,8 @@ authors:
 repository-code: "https://github.com/ReallyFloppyPenguin/UltraDive"
 url: "https://reallyfloppypenguin.github.io/UltraDive/"
 license: MIT
-version: 0.8.0
-date-released: 2026-12-19
+version: 0.8.1
+date-released: 2026-12-27
 keywords:
   - computer-use agent
   - desktop automation
