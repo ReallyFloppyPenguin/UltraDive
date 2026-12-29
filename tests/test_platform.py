@@ -347,3 +347,71 @@ def test_pill_done_card_scrolls_long_summaries():
         wheel(3)
     assert hud.scroll_y == 0                        # and at the top
     hud.close()
+
+
+def test_pet_is_out_only_while_the_agent_isnt_looking(capsys):
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    from ultradive.overlay_qt import Hud
+    hud = Hud(composited=True, settings={"remember_position": False})
+    hud.show()
+    hud._tick()
+    assert hud.pet is None                                    # off by default
+    hud.cfg.update(pet=True, pet_kind="dog")
+    hud._tick()
+    assert hud.pet.kind == "dog" and hud.pet.isVisible()
+    assert hud.pet.windowFlags() & Qt.WindowTransparentForInput
+    assert "pet " in capsys.readouterr().out                  # the agent is told where it is
+    hud.cfg["pet_kind"] = "cat"
+    hud._tick()
+    assert hud.pet.kind == "cat"
+    for state in ("thinking", "acting", "waiting", "paused", "confirm"):
+        hud.handle({"op": "state", "state": state, "text": "x"})
+        assert hud.pet is None, state
+    said = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("pet")]
+    assert said[-1] == "pet"                                  # and told that it's gone
+    hud.handle({"op": "state", "state": "done", "text": "ok"})
+    assert hud.pet
+    hud.handle({"op": "you", "text": "open the browser"})     # gone before the agent's first look
+    assert hud.pet is None
+    hud.pet_away_until = 0
+    hud._tick()
+    assert hud.pet
+    hud.hide()
+    hud._tick()
+    assert hud.pet is None
+    hud.close()
+
+
+def test_pet_is_left_out_of_change_detection():
+    import io
+    from types import SimpleNamespace
+    from ultradive.overlay import Overlay
+    calls = []
+    ov = Overlay(enabled=False)
+    ov.stream = SimpleNamespace(ignore=lambda key, rect: calls.append((key, rect)))
+    ov.proc = SimpleNamespace(stdout=io.StringIO("pet 10 -5 54 42\npet\n"))
+    ov._read_events()
+    assert calls == [("pet", (10, -5, 54, 42)), ("pet", None)]
+
+
+def test_pet_settings_are_saved(tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.setenv("ULTRADIVE_HOME", str(tmp_path))
+    from PySide6.QtWidgets import QApplication, QComboBox
+    app = QApplication.instance() or QApplication([])
+    from ultradive import app as A, config
+    config.update(app={"onboarded": True})
+    w = A.Main()
+    toggle = next(t for t in w.settings.findChildren(A.Toggle) if t.accessibleName() == "Pet mode")
+    animal = next(c for c in w.settings.findChildren(QComboBox) if c.accessibleName() == "Animal")
+    assert not toggle.isChecked()
+    toggle.setChecked(True)
+    animal.setCurrentIndex(animal.findData("penguin"))
+    hud = config.load()["hud"]
+    assert hud["pet"] is True and hud["pet_kind"] == "penguin"
+    w.close()

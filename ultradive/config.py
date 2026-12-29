@@ -45,6 +45,8 @@ DEFAULTS: dict = {
         "face": False,           # a little face instead of the state glyph
         "face_style": "classic", # see faces.STYLES
         "follow_cursor": False,  # the pill stays next to the mouse pointer
+        "pet": False,            # pet mode: a pixel animal that follows the mouse pointer
+        "pet_kind": "cat",       # see pets.KINDS
         "remember_position": True,
         "position": None,        # [x, y] of the pill's top-left, saved when you drag it
     },

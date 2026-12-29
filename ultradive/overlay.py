@@ -42,6 +42,7 @@ class Overlay:
         self.on_resume = on_resume  # called when the user clicks Resume on a stopped pill
         self.stream = None          # a ScreenStream told to ignore the HUD (see attach)
         self.geom = None
+        self.pet = None             # where the pet is (pet mode), or None
         self.option_rects: list = []  # screen rects of the answer options on the pill
         self.marks = True           # click rings / target boxes (off when the agent's screen isn't this one)
         if not enabled:
@@ -70,6 +71,8 @@ class Overlay:
         self.stream = stream
         if self.geom:
             stream.ignore("hud", self.geom)
+        if self.pet:
+            stream.ignore("pet", self.pet)
 
     def _read_events(self):
         for line in self.proc.stdout:
@@ -88,6 +91,13 @@ class Overlay:
                     self.option_rects = json.loads(line[5:])
                 except json.JSONDecodeError:
                     pass
+            elif line == "pet" or line.startswith("pet "):       # "pet x y w h"; just "pet": it's hidden
+                try:
+                    self.pet = tuple(map(int, line.split()[1:5])) or None
+                except ValueError:
+                    continue
+                if self.stream:
+                    self.stream.ignore("pet", self.pet)
             elif line.startswith("geom "):
                 try:
                     x, y, w, h = map(int, line.split()[1:5])

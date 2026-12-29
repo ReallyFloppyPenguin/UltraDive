@@ -415,6 +415,14 @@ where it's clicking), and its expression follows what's being said: happy when i
 opens with a failure, curious when it asks, surprised, thinking, or alert during a confirmation. *Reduce motion*
 keeps it still.
 
+**Pet mode (optional).** Settings → The pill → *Pet mode* lets a small pixel animal loose on your screen: a cat, dog,
+bunny or penguin that walks after the mouse pointer, sits down beside it, and naps when the pointer hasn't moved for
+20 seconds. Clicks go straight through it. It hides while UltraDive is working, so it's never in the way of what the
+agent needs to see, and comes back when it's done. With *Reduce motion* on it doesn't walk: it turns up beside the
+pointer once that has stopped. It needs the Qt pill to be shown.
+
+<p align="center"><img src="docs/pets.png" width="560" alt="The four pets, a cat, dog, bunny and penguin, each standing, walking and asleep"></p>
+
 <p align="center"><a href="docs/demo-talk.mp4"><img src="docs/demo-talk.gif" width="640" alt="Demo: the user asks out loud for two blue mugs in the cart; UltraDive does it in a browser, with the pixel face on the pill listening, glancing towards the pointer, then answering out loud with a happy face"></a></p>
 
 <p align="center"><sub><b>Talking back, with the pixel face</b>, a real run: the request is spoken (a synthetic voice played
@@ -641,6 +649,7 @@ ultradive/config.py    saved settings (~/.ultradive/config.json), shared by the 
 ultradive/live.py      settings apply as soon as they change, also in a running session
 ultradive/hotkeys.py   global keyboard shortcuts (type, talk, stop, resume, show/hide the pill)
 ultradive/faces.py     the pill's face styles: six pixel faces and eight drawn ones
+ultradive/pets.py      pet mode: the animals' sprites and how they walk after the pointer
 ultradive/ui_style.py  monochrome palette + bundled Inter font (assets/fonts, SIL OFL)
 ultradive/overlay.py   HUD client + Tk fallback HUD
 ultradive/audio.py     microphone (sounddevice / arecord / WAV file) + VAD segmentation, partials

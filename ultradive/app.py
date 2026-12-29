@@ -532,6 +532,17 @@ class FacePreview(QLabel):
         self.setToolTip(f"{mood.capitalize()}")
 
 
+def pet_icon(kind: str) -> QIcon:
+    from . import pets
+    from .overlay_qt import draw_pet
+    pm = QPixmap(pets.W * 6, pets.H * 6)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    draw_pet(p, 0, 0, 6, kind)
+    p.end()
+    return QIcon(pm)
+
+
 def setting_row(title: str, hint: str, control: QWidget) -> QWidget:
     return SettingRow(title, hint, control)
 
@@ -1199,6 +1210,21 @@ class SettingsPage(QWidget):
                                                "away.", pick))
         fs_row.setVisible(bool(hud.get("face")))
         fc.toggled.connect(lambda on: (self.set(hud={"face": on}), fs_row.setVisible(on)))
+        from . import pets
+        pt = Toggle(bool(hud.get("pet")), "Pet mode")
+        add(setting_row("Pet mode", "A little animal follows your mouse pointer, and naps when you stop moving. "
+                                    "Clicks go straight through it, and it hides while UltraDive is working. "
+                                    "Needs the pill to be shown.", pt))
+        pk = QComboBox()
+        pk.setIconSize(QSize(36, 28))
+        for kid, text in pets.KINDS:
+            pk.addItem(pet_icon(kid), text, kid)
+        pk.setCurrentIndex(pk.findData(pets.kind_id(hud.get("pet_kind"))))
+        pk.setAccessibleName("Animal")
+        pk.currentIndexChanged.connect(lambda i: self.set(hud={"pet_kind": pk.itemData(i)}))
+        pk_row = add(setting_row("Animal", "Which pet follows you around.", pk))
+        pk_row.setVisible(bool(hud.get("pet")))
+        pt.toggled.connect(lambda on: (self.set(hud={"pet": on}), pk_row.setVisible(on)))
         rm = Toggle(bool(hud.get("reduce_motion")), "Reduce motion")
         rm.toggled.connect(lambda on: self.set(hud={"reduce_motion": on}))
         add(setting_row("Reduce motion", "No pulsing or spinning on the pill, and switches in this app snap instead of sliding.", rm))

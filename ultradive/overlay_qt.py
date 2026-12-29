@@ -11,7 +11,8 @@ JSON-lines protocol on stdin (the same as overlay.py):
   {"op":"ask","text":"Which one?","options":["A","B"]}
   {"op":"confirm","text":"Send the message?","seconds":3}
   {"op":"level","v":0.6}   {"op":"ring","x":500,"y":300}   {"op":"you","text":"…"} (never shown)
-Writes to stdout: "stop", "answer <json string>", "geom x y w h", "opts [[x,y,w,h],…]".
+Writes to stdout: "stop", "answer <json string>", "geom x y w h", "opts [[x,y,w,h],…]",
+"pet x y w h" (pet mode; just "pet" when it's hidden).
 
 Demo:  python -m ultradive.overlay_qt --demo
 """
@@ -31,7 +32,7 @@ from PySide6.QtGui import (QAbstractTextDocumentLayout, QRadialGradient, QColor,
                            QImage, QLinearGradient, QPainter, QPainterPath, QPalette, QPen, QRegion, QTextDocument)
 from PySide6.QtWidgets import QApplication, QLineEdit, QToolTip, QWidget
 
-from . import config
+from . import config, pets
 from .ui_style import DANGER, font
 
 LABELS = {"ready": "Ready", "listening": "Listening", "thinking": "Thinking", "acting": "Working",
@@ -366,6 +367,8 @@ class Hud(QWidget):
         self.opt_rects: list[QRectF] = []
         self.body_rect = QRectF()
         self.drag_off, self.drag_moved = None, False
+        self.pet: Pet | None = None          # pet mode: the animal following the pointer
+        self.pet_away_until = 0.0
         self._typing = False
         self._anim = None
 
@@ -483,7 +486,23 @@ class Hud(QWidget):
                 self._geom_t = now
                 self.report_geometry()
 
+    # The agent works from screenshots, so the pet is only out while it isn't looking at the screen.
+    PET_STATES = {"ready", "listening", "done", "stopped", "ask"}
+
+    def _pet_tick(self):
+        """Pet mode: show, hide or swap the pet to match the settings and what the agent is doing."""
+        want = (bool(self.cfg.get("pet")) and self.isVisible() and self.state in self.PET_STATES
+                and time.monotonic() >= self.pet_away_until)
+        if self.pet and (not want or self.pet.kind != pets.kind_id(self.cfg.get("pet_kind"))):
+            self.pet.leave()
+            self.pet = None
+        if want and not self.pet:
+            self.pet = Pet(self.cfg.get("pet_kind"), self.composited, self.calm)
+        if self.pet:
+            self.pet.walker.calm = self.calm
+
     def _tick(self):
+        self._pet_tick()
         if self.cfg.get("follow_cursor"):
             self._follow_tick()
         if self.face:
@@ -808,6 +827,7 @@ class Hud(QWidget):
             self.set_state("ask", _plain(cmd.get("text", "")))
             self._expand(str(cmd.get("text", "")).strip(), [str(o) for o in cmd.get("options", [])][:6])
         elif op == "you":                     # you spoke or typed: never echoed back
+            self.pet_away_until = time.monotonic() + 3      # the agent's first look comes before "thinking"
             if self.state in ("ready", "done", "stopped"):
                 self.set_state("listening", "")
                 self._collapse()
@@ -834,6 +854,7 @@ class Hud(QWidget):
             self.conf_end = time.monotonic() + self.conf_len
             self.set_state("confirm", _plain(cmd.get("text", "")))
             self._collapse()
+        self._pet_tick()                      # out of the way before the agent looks, not a frame later
         if op in ("state", "you", "agent", "confirm") and not self.expanded:
             self._relayout()                  # idle (small, no text) <-> active (full width)
         self.raise_()
@@ -1258,6 +1279,79 @@ class Ring(QWidget):
             p.setPen(QPen(QColor(255, 255, 255, int(255 * d)), 1.6))
             p.setBrush(QColor(10, 10, 12, int(225 * d)))
             p.drawEllipse(c, pop, pop)
+        p.end()
+
+
+def draw_pet(p: QPainter, x: float, y: float, cell: float, kind: str, pose: str = "stand", blink: bool = False,
+             left: bool = False):
+    """Paint a pet (pets.py) with its top-left corner at x, y. Used on screen and in the app's Settings."""
+    p.setRenderHint(QPainter.Antialiasing, False)
+    for (cx, cy), colour in pets.cells(kind, pose, blink, left).items():
+        p.fillRect(QRectF(x + cx * cell, y + cy * cell, cell, cell), QColor(colour))
+
+
+class Pet(QWidget):
+    """Pet mode: the animal that follows the pointer. Click-through, and it never takes focus."""
+
+    CELL = 3
+    PW, PH = pets.W * CELL, pets.H * CELL
+
+    def __init__(self, kind: str | None, composited: bool, calm: bool = False):
+        super().__init__(None, _flags(click_through=True))
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.kind, self.composited = pets.kind_id(kind), composited
+        self.resize(self.PW, self.PH)
+        cur, a = self._pointer()
+        x = min(max(cur.x() - 160, a.left() + self.PW / 2), a.right() - self.PW / 2)      # walks in from nearby
+        y = min(max(cur.y() + pets.Walker.BELOW, a.top() + self.PH / 2), a.bottom() - self.PH / 2)
+        self.walker = pets.Walker(x, y, calm)
+        self.t = self.t0 = time.monotonic()
+        self.frame = None                     # what's drawn now: (pose, blink, left)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.timer.start(33)
+        self._tick()
+        self.show()
+
+    @staticmethod
+    def _pointer():
+        from PySide6.QtGui import QCursor
+        cur = QCursor.pos()
+        return cur, (QGuiApplication.screenAt(cur) or QGuiApplication.primaryScreen()).availableGeometry()
+
+    def _tick(self):
+        now = time.monotonic()
+        dt, self.t = min(0.1, now - self.t), now
+        cur, a = self._pointer()
+        w = self.walker
+        w.step(cur.x(), cur.y(), dt, (a.left(), a.top(), a.right(), a.bottom()), (self.PW / 2, self.PH / 2))
+        x, y = round(w.x - self.PW / 2), round(w.y - self.PH / 2)
+        if self.frame is None or (x, y) != (self.x(), self.y()):
+            self.move(x, y)
+            pad = 40                          # room for the steps it takes before the agent hears about them
+            _out(f"pet {x - pad} {y - pad} {self.PW + 2 * pad} {self.PH + 2 * pad}")
+        blink = not w.calm and (now - self.t0) % 4.0 > 3.86
+        frame = (w.pose, blink, w.left)
+        if frame != self.frame:
+            self.frame = frame
+            if not self.composited:           # no transparency: clip the window to the animal instead
+                r = QRegion()
+                for cx, cy in pets.cells(self.kind, *frame):
+                    r += QRect(cx * self.CELL, cy * self.CELL, self.CELL, self.CELL)
+                self.setMask(r)
+            self.update()
+
+    def leave(self):
+        self.timer.stop()
+        self.close()
+        self.deleteLater()
+        _out("pet")
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        draw_pet(p, 0, 0, self.CELL, self.kind, *self.frame)
         p.end()
 
 

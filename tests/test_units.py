@@ -421,3 +421,56 @@ def test_own_moves_delivered_late_are_not_the_user():
     assert pts.ours(152, 101, now=11.5)       # within a few px
     assert not pts.ours(150, 140, now=10.6)   # somewhere else: the user
     assert not pts.ours(150, 100, now=12.5)   # too long ago to be a late event
+
+
+def test_pets_draw_every_pose():
+    from ultradive import config, pets
+    assert config.DEFAULTS["hud"]["pet"] is False and config.DEFAULTS["hud"]["pet_kind"] in pets.IDS
+    for kind in pets.IDS:
+        frames = {pose: pets.cells(kind, pose) for pose in pets.POSES}
+        for pose, c in frames.items():
+            assert c and all(0 <= x < pets.W and 0 <= y < pets.H for x, y in c), (kind, pose)
+            assert max(y for _, y in c) == pets.H - 1, (kind, pose)            # feet on the ground
+            assert pets.cells(kind, pose, left=True) == {(pets.W - 1 - x, y): v for (x, y), v in c.items()}
+        assert len({frozenset(c.items()) for c in frames.values()}) == len(pets.POSES), kind
+        assert pets.cells(kind, blink=True) != frames["stand"], kind
+    assert pets.kind_id("dragon") == pets.DEFAULT
+
+
+def _walk(w, pointer, seconds, bounds=(0, 0, 1920, 1080)):
+    poses = set()
+    for _ in range(round(seconds * 30)):
+        w.step(*pointer, 1 / 30, bounds)
+        poses.add(w.pose)
+    return poses
+
+
+def test_pet_walks_to_the_pointer_and_naps():
+    from ultradive.pets import Walker
+    w = Walker(100, 100)
+    assert {"walk0", "walk1"} <= _walk(w, (1500, 800), 6)
+    assert w.pose == "stand" and not w.left                              # there, facing the pointer
+    assert abs(w.x - (1500 - w.BESIDE)) <= w.STOP and abs(w.y - (800 + w.BELOW)) <= w.STOP
+    assert _walk(w, (1505, 800), 1) == {"stand"}                         # a nudge doesn't make it get up
+    _walk(w, (1505, 800), w.SLEEP_S)
+    assert w.pose == "sleep"
+    assert "walk0" in _walk(w, (300, 300), 1) and w.left                 # wakes up and turns round
+
+
+def test_pet_stays_on_the_pointers_screen():
+    from ultradive.pets import Walker
+    bounds = (1920, 0, 3840, 1080)                                       # a second monitor
+    for pointer in ((1920, 0), (3839, 0), (1920, 1079), (3839, 1079)):
+        w = Walker(2800, 500)
+        _walk(w, pointer, 8, bounds)
+        assert not w.walking and 1920 + 27 <= w.x <= 3840 - 27 and 21 <= w.y <= 1080 - 21, pointer
+
+
+def test_pet_reduce_motion_never_walks():
+    from ultradive.pets import Walker
+    w = Walker(100, 100, calm=True)
+    for i in range(60):                                                  # the pointer is moving: wait
+        w.step(500 + i * 5, 500, 1 / 30, (0, 0, 1920, 1080))
+    assert (w.x, w.y) == (100, 100)
+    assert _walk(w, (900, 500), 1) == {"stand"}
+    assert abs(w.x - 900) == w.BESIDE
